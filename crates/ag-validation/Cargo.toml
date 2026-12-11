@@ -5,5 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dev-dependencies]
+ag-capsule = { path = "../ag-capsule" }
+ag-project = { path = "../ag-project" }
+ag-schema = { path = "../ag-schema" }
+semver.workspace = true
+serde_json.workspace = true
+
 [lints]
 workspace = true

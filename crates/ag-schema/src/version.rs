@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 
 use crate::{SchemaError, Validate};
 
@@ -11,6 +11,7 @@ pub fn check_version(
     format_version: u16,
     minimum_reader_version: u16,
 ) -> Result<(), SchemaError> {
+    crate::nonempty(format_name, "format name")?;
     if format_name != expected_name {
         return Err(SchemaError::Format(format_name.to_owned()));
     }
@@ -31,7 +32,19 @@ pub fn check_version(
 
 /// Builder documents use an explicit envelope. Capsule manifests have their own
 /// top-level shape matching SPEC.md §15.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// ```compile_fail
+/// use ag_schema::{Document, Terminology};
+///
+/// let _ = Document {
+///     format_name: String::new(),
+///     format_version: 0,
+///     minimum_reader_version: 0,
+///     data: Terminology::default(),
+/// };
+/// ```
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct Document<T> {
     pub format_name: String,
     pub format_version: u16,
@@ -39,8 +52,43 @@ pub struct Document<T> {
     pub data: T,
 }
 
+#[derive(Deserialize)]
+struct DocumentWire<T> {
+    format_name: String,
+    format_version: u16,
+    minimum_reader_version: u16,
+    data: T,
+}
+
+impl<T: Validate> DocumentWire<T> {
+    fn validate_as(self, expected_name: Option<&str>) -> Result<Document<T>, SchemaError> {
+        check_version(
+            &self.format_name,
+            expected_name.unwrap_or(&self.format_name),
+            self.format_version,
+            self.minimum_reader_version,
+        )?;
+        self.data.validate()?;
+        Ok(Document {
+            format_name: self.format_name,
+            format_version: self.format_version,
+            minimum_reader_version: self.minimum_reader_version,
+            data: self.data,
+        })
+    }
+}
+
+impl<'de, T: Validate + Deserialize<'de>> Deserialize<'de> for Document<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        DocumentWire::deserialize(deserializer)?
+            .validate_as(None)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
 impl<T: Validate> Document<T> {
     pub fn new(format_name: &str, data: T) -> Result<Self, SchemaError> {
+        crate::nonempty(format_name, "format name")?;
         data.validate()?;
         Ok(Self {
             format_name: format_name.to_owned(),
@@ -63,9 +111,7 @@ impl<T: Validate> Document<T> {
 
 impl<T: Validate + Serialize + DeserializeOwned> Document<T> {
     pub fn from_json(bytes: &[u8], expected_name: &str) -> Result<Self, SchemaError> {
-        let document: Self = bounded_json(bytes)?;
-        document.validate_as(expected_name)?;
-        Ok(document)
+        bounded_json::<DocumentWire<T>>(bytes)?.validate_as(Some(expected_name))
     }
 
     pub fn to_json(&self, expected_name: &str) -> Result<Vec<u8>, SchemaError> {

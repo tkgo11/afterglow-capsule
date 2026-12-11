@@ -125,6 +125,15 @@ impl Registry {
         observations: &[TimeObservation],
         now: Instant,
     ) -> Result<Consensus, TimeError> {
+        self.evaluate_fresh(observations, now, |_| true)
+    }
+
+    fn evaluate_fresh(
+        &self,
+        observations: &[TimeObservation],
+        now: Instant,
+        mut accept_receipt: impl FnMut(&TimeObservation) -> bool,
+    ) -> Result<Consensus, TimeError> {
         if observations.len() > 32 {
             return Err(TimeError::Registry);
         }
@@ -166,6 +175,10 @@ impl Registry {
             }
             if observation.uncertainty > Duration::from_secs(5) {
                 rejected.push(reject(Rejection::Uncertain));
+                continue;
+            }
+            if !accept_receipt(observation) {
+                rejected.push(reject(Rejection::Stale));
                 continue;
             }
             let midpoint = epoch_nanos(observation.estimated_utc)
@@ -366,6 +379,8 @@ pub struct ClockReading {
 
 pub struct TimeEngine {
     registry: Registry,
+    last_receipts: BTreeMap<String, Instant>,
+    resumed_at: Option<Instant>,
     anchor: Option<Estimate>,
     confidence: Confidence,
     last_wall: Option<(SystemTime, Instant)>,
@@ -378,6 +393,8 @@ impl TimeEngine {
     pub fn new(registry: Registry) -> Self {
         Self {
             registry,
+            last_receipts: BTreeMap::new(),
+            resumed_at: None,
             anchor: None,
             confidence: Confidence::LocalOnly,
             last_wall: None,
@@ -392,7 +409,32 @@ impl TimeEngine {
         observations: &[TimeObservation],
         now: Instant,
     ) -> Result<Consensus, TimeError> {
-        let report = self.registry.evaluate(observations, now)?;
+        // Only validated provider IDs reach this callback. Stage receipt updates
+        // so an arithmetic error cannot consume part of a batch.
+        let mut receipts = self.last_receipts.clone();
+        let mut fresh_receipt = false;
+        let report = self.registry.evaluate_fresh(observations, now, |sample| {
+            let received_at = sample.monotonic_received_at;
+            if self.resumed_at.is_some_and(|resume| received_at < resume)
+                || receipts
+                    .get(&sample.provider_id)
+                    .is_some_and(|previous| received_at <= *previous)
+            {
+                return false;
+            }
+            receipts.insert(sample.provider_id.clone(), received_at);
+            fresh_receipt = true;
+            true
+        })?;
+        self.last_receipts = receipts;
+        if !fresh_receipt
+            && report
+                .rejected
+                .iter()
+                .any(|sample| sample.reason == Rejection::Stale)
+        {
+            return Ok(report);
+        }
         if let Some(estimate) = report.estimate {
             self.anchor = Some(estimate);
         }
@@ -410,6 +452,11 @@ impl TimeEngine {
     }
 
     pub fn on_resume(&mut self) {
+        self.invalidate_anchor(Instant::now());
+    }
+
+    fn invalidate_anchor(&mut self, now: Instant) {
+        self.resumed_at = Some(now);
         self.anchor = None;
         self.confidence = Confidence::LocalOnly;
         self.last_wall = None;
@@ -436,7 +483,7 @@ impl TimeEngine {
                     self.force_query = true;
                 }
             } else {
-                self.on_resume();
+                self.invalidate_anchor(now);
             }
         }
         self.last_wall = Some((wall, now));
@@ -478,7 +525,7 @@ impl TimeEngine {
                     query_due,
                 });
             }
-            self.on_resume();
+            self.invalidate_anchor(now);
         }
         Ok(ClockReading {
             utc: wall,

@@ -75,6 +75,13 @@ version = "0.1.0"
 [[package]]
 name = "ag-validation"
 version = "0.1.0"
+dependencies = [
+ "ag-capsule",
+ "ag-project",
+ "ag-schema",
+ "semver",
+ "serde_json",
+]
 
 [[package]]
 name = "ag-windows"

@@ -60,7 +60,7 @@ fn complete_capsule_readback_preserves_encrypted_private_object_and_release() {
 fn mutations_in_every_section_and_digest_table_fail() {
     let original = capsule();
     let header = CapsuleHeader::parse(&original).unwrap();
-    for section in header.sections {
+    for section in header.sections() {
         for offset in [
             section.offset,
             section.offset + section.length / 2,
@@ -133,7 +133,7 @@ fn rebuilt_digests_do_not_hide_metadata_binding_or_public_hash_mismatch() {
         LoadedCapsule::parse(&bytes, &semver::Version::new(0, 1, 0), Limits::default()).unwrap();
     let mut manifest = loaded.manifest.clone();
     manifest.objects[0].plaintext_length += 1;
-    let rebuilt = serialize(
+    let rebuilt = encode_capsule(
         &manifest,
         loaded.public_store,
         loaded.private_store,
@@ -148,7 +148,7 @@ fn rebuilt_digests_do_not_hide_metadata_binding_or_public_hash_mismatch() {
     manifest.objects[1].protection = ObjectProtection::Public {
         sha256: "00".repeat(32),
     };
-    let rebuilt = serialize(
+    let rebuilt = encode_capsule(
         &manifest,
         loaded.public_store,
         loaded.private_store,
@@ -204,7 +204,7 @@ fn valid_public_digest_casing_loads_and_invalid_digest_stays_rejected() {
     manifest.objects[1].protection = ObjectProtection::Public {
         sha256: "FF".repeat(32),
     };
-    let rebuilt = serialize(
+    let rebuilt = encode_capsule(
         &manifest,
         loaded.public_store,
         loaded.private_store,

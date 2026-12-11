@@ -2,13 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ag_capsule::{CapsuleHeader, FORMAT_VERSION, HEADER_SIZE, Section, SectionKind};
+use ag_capsule::{CapsuleHeader, HEADER_SIZE, Section, SectionKind};
 use ag_prepared_object_crypto::{BuildEncryptor, CompressionPolicy, CryptoError};
 use ag_prepared_object_store::{Binding, EncryptedObject, Limits};
 use ag_prepared_timelock::{QuicknetEngine, TimelockEngine};
 use ag_schema::{
-    Manifest, ObjectClass, ObjectMetadata, ObjectProtection, StableId, Validate,
-    validate_object_store_bounds,
+    Manifest, ObjectClass, ObjectMetadata, ObjectProtection, StableId, validate_object_store_bounds,
 };
 use sha2::{Digest, Sha256};
 
@@ -63,7 +62,7 @@ impl<'a> LoadedCapsule<'a> {
     ) -> Result<Self, CapsuleError> {
         let header = CapsuleHeader::parse_with_limit(bytes, limits.max_store_bytes)?;
         let mut cursor = HEADER_SIZE as u64;
-        for section in header.sections {
+        for section in header.sections() {
             if section.length == 0 {
                 continue;
             }
@@ -162,22 +161,22 @@ impl<'a> LoadedCapsule<'a> {
                     chunk_count,
                 } => {
                     let object = EncryptedObject::parse(bytes, limits)?;
-                    let compression = match object.header.compression {
+                    let compression = match object.header().compression {
                         ag_prepared_object_store::Compression::None => ag_schema::Compression::None,
                         ag_prepared_object_store::Compression::Zstandard => {
                             ag_schema::Compression::Zstandard
                         }
                     };
-                    if object.header.binding
+                    if object.header().binding
                         != (Binding {
                             project_id: capsule.manifest.project_id,
                             build_id: capsule.manifest.build_id,
                             object_id: metadata.object_id,
                         })
-                        || object.header.plaintext_length != metadata.plaintext_length
-                        || object.header.nonce_prefix != *nonce_prefix
-                        || object.header.chunk_size != *chunk_size
-                        || object.header.chunk_count != *chunk_count
+                        || object.header().plaintext_length != metadata.plaintext_length
+                        || object.header().nonce_prefix != *nonce_prefix
+                        || object.header().chunk_size != *chunk_size
+                        || object.header().chunk_count != *chunk_count
                         || compression != metadata.compression
                     {
                         return Err(CapsuleError::Metadata);
@@ -238,7 +237,7 @@ impl CapsuleAssembler {
         if !manifest.objects.is_empty() {
             return Err(CapsuleError::Metadata);
         }
-        manifest.identity.validate()?;
+        manifest.validate_metadata()?;
         let engine = QuicknetEngine::new(manifest.release.clone())?;
         let encryptor = BuildEncryptor::new(manifest.project_id, manifest.build_id, limits)?;
         Ok(Self {
@@ -315,7 +314,7 @@ impl CapsuleAssembler {
                     return Err(CapsuleError::Layout);
                 }
                 EncryptedObject::parse(encrypted, limits)
-                    .map(|object| object.header)
+                    .map(|object| *object.header())
                     .map_err(CapsuleError::from)
             })??;
         let (encrypted, header) = encrypted;
@@ -350,7 +349,7 @@ impl CapsuleAssembler {
         private_needles: &[&[u8]],
     ) -> Result<Vec<u8>, CapsuleError> {
         let envelope = self.encryptor.with_cek(|key| self.engine.lock_cek(key))?;
-        let bytes = serialize(
+        let bytes = encode_capsule(
             &self.manifest,
             &self.public_store,
             &self.private_store,
@@ -377,7 +376,21 @@ pub fn scan_plaintext(bytes: &[u8], private_needles: &[&[u8]]) -> Result<(), Cap
     Ok(())
 }
 
+/// Encodes a capsule and applies the same structural checks as the reader.
+/// Private ciphertext still requires authenticated decryption before use.
 pub fn serialize(
+    manifest: &Manifest,
+    public_store: &[u8],
+    private_store: &[u8],
+    envelope: &[u8],
+    limits: Limits,
+) -> Result<Vec<u8>, CapsuleError> {
+    let bytes = encode_capsule(manifest, public_store, private_store, envelope, limits)?;
+    LoadedCapsule::parse(&bytes, &manifest.viewer_min_version, limits)?;
+    Ok(bytes)
+}
+
+fn encode_capsule(
     manifest: &Manifest,
     public_store: &[u8],
     private_store: &[u8],
@@ -391,18 +404,13 @@ pub fn serialize(
         private_store,
         envelope,
     ];
-    let mut header = CapsuleHeader {
-        format_version: FORMAT_VERSION,
-        minimum_reader_version: 1,
-        flags: 0,
-        sections: [Section::default(); 5],
-    };
+    let mut sections = [Section::default(); 5];
     let mut length = HEADER_SIZE as u64;
     for (index, source) in sources.iter().enumerate() {
         if source.is_empty() {
             continue;
         }
-        header.sections[index] = Section {
+        sections[index] = Section {
             offset: length,
             length: source.len() as u64,
         };
@@ -410,13 +418,14 @@ pub fn serialize(
             .checked_add(source.len() as u64)
             .ok_or(CapsuleError::Layout)?;
     }
-    header.sections[4] = Section {
+    sections[4] = Section {
         offset: length,
         length: DIGEST_SIZE as u64,
     };
     length = length
         .checked_add(DIGEST_SIZE as u64)
         .ok_or(CapsuleError::Layout)?;
+    let header = CapsuleHeader::new(sections, length, limits.max_store_bytes)?;
     let header_bytes = header.encode(length, limits.max_store_bytes)?;
     let mut output = Vec::with_capacity(usize::try_from(length).map_err(|_| CapsuleError::Layout)?);
     output.extend_from_slice(&header_bytes);
