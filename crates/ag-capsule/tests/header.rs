@@ -1,11 +1,8 @@
 use ag_capsule::*;
 
 fn header() -> CapsuleHeader {
-    CapsuleHeader {
-        format_version: 1,
-        minimum_reader_version: 1,
-        flags: 0,
-        sections: [
+    CapsuleHeader::new(
+        [
             Section {
                 offset: 128,
                 length: 32,
@@ -24,7 +21,10 @@ fn header() -> CapsuleHeader {
                 length: 32,
             },
         ],
-    }
+        256,
+        DEFAULT_MAX_CAPSULE_BYTES,
+    )
+    .unwrap()
 }
 
 fn capsule() -> Vec<u8> {
@@ -130,13 +130,22 @@ fn size_override_changes_only_size_policy() {
 }
 
 #[test]
-fn section_access_rechecks_extent_even_for_programmatically_constructed_headers() {
-    let mut header = header();
-    header.sections[0].offset = u64::MAX;
+fn invalid_layout_cannot_construct_a_header_and_valid_layout_rechecks_each_buffer() {
+    let valid = header();
+    let mut sections = *valid.sections();
+    sections[0].offset = u64::MAX;
+    assert_eq!(
+        CapsuleHeader::new(sections, 256, DEFAULT_MAX_CAPSULE_BYTES),
+        Err(CapsuleError::Bounds)
+    );
     assert!(
-        header
-            .section(&capsule(), SectionKind::Manifest, DEFAULT_MAX_CAPSULE_BYTES)
+        valid
+            .section(
+                &capsule()[..255],
+                SectionKind::Manifest,
+                DEFAULT_MAX_CAPSULE_BYTES
+            )
             .is_err()
     );
-    assert!(header.encode(256, DEFAULT_MAX_CAPSULE_BYTES).is_err());
+    assert!(valid.encode(255, DEFAULT_MAX_CAPSULE_BYTES).is_err());
 }

@@ -85,8 +85,8 @@ fn build_enforces_unique_ids_and_prefixes() {
             .encrypt(id, b"private", CompressionPolicy::None)
             .unwrap();
         let object = EncryptedObject::parse(&encrypted, Limits::default()).unwrap();
-        assert_eq!(object.header.chunk_size, DEFAULT_CHUNK_SIZE);
-        assert!(nonces.insert(object.header.nonce_prefix));
+        assert_eq!(object.header().chunk_size, DEFAULT_CHUNK_SIZE);
+        assert!(nonces.insert(object.header().nonce_prefix));
         assert!(matches!(
             builder.encrypt(id, b"again", CompressionPolicy::None),
             Err(CryptoError::DuplicateObject)
@@ -119,7 +119,7 @@ fn failed_encryption_does_not_reserve_id_or_nonce_prefix() {
         .unwrap();
     let object = EncryptedObject::parse(&encrypted, Limits::default()).unwrap();
     assert!(builder.used_ids.contains(&object_id));
-    assert!(builder.prefixes.contains(&object.header.nonce_prefix));
+    assert!(builder.prefixes.contains(&object.header().nonce_prefix));
     assert!(matches!(
         builder.encrypt(object_id, b"okay", CompressionPolicy::None),
         Err(CryptoError::DuplicateObject)
@@ -146,7 +146,7 @@ fn rejected_encrypted_representation_does_not_reserve_id_or_nonce_prefix() {
         .unwrap();
     let object = EncryptedObject::parse(&encrypted, Limits::default()).unwrap();
     assert!(builder.used_ids.contains(&object_id));
-    assert!(builder.prefixes.contains(&object.header.nonce_prefix));
+    assert!(builder.prefixes.contains(&object.header().nonce_prefix));
     assert!(matches!(
         builder.encrypt(object_id, b"again", CompressionPolicy::None),
         Err(CryptoError::DuplicateObject)
@@ -173,8 +173,8 @@ fn compression_is_measured_and_compressed_before_encryption() {
         DEFAULT_CHUNK_SIZE,
     );
     let object = EncryptedObject::parse(&bytes, Limits::default()).unwrap();
-    assert_eq!(object.header.compression, Compression::Zstandard);
-    assert!(object.header.encoded_length < object.header.plaintext_length);
+    assert_eq!(object.header().compression, Compression::Zstandard);
+    assert!(object.header().encoded_length < object.header().plaintext_length);
     assert_eq!(open(&bytes).unwrap().len(), 2_000_000);
     let tiny = sealed(b"x", CompressionPolicy::Text, 16);
     assert_eq!(

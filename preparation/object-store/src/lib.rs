@@ -171,8 +171,15 @@ pub struct Chunk<'a> {
 }
 
 /// Parsing checks all chunks and trailing bytes before exposing any record.
+///
+/// ```compile_fail
+/// use ag_prepared_object_store::{EncryptedObject, Limits};
+///
+/// let mut object = EncryptedObject::parse(&[], Limits::default()).unwrap();
+/// object.header.chunk_count = 0;
+/// ```
 pub struct EncryptedObject<'a> {
-    pub header: Header,
+    header: Header,
     header_bytes: &'a [u8; HEADER_SIZE],
     chunks: Vec<Chunk<'a>>,
 }
@@ -239,6 +246,10 @@ impl<'a> EncryptedObject<'a> {
                 .map_err(|_| StoreError::Bounds)?,
             chunks,
         })
+    }
+
+    pub fn header(&self) -> &Header {
+        &self.header
     }
 
     pub fn chunks(&self) -> &[Chunk<'a>] {

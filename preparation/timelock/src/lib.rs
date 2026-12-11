@@ -36,6 +36,12 @@ pub enum TimelockError {
 }
 
 /// Only cryptographic verification creates this capability.
+///
+/// ```compile_fail
+/// use ag_prepared_timelock::VerifiedBeacon;
+///
+/// let _ = VerifiedBeacon { round: 1, chain_hash: vec![], signature: vec![] };
+/// ```
 pub struct VerifiedBeacon {
     round: u64,
     chain_hash: Vec<u8>,

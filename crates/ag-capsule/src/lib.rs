@@ -6,6 +6,7 @@ pub const FORMAT_NAME: &str = "afterglow-capsule";
 pub const FORMAT_VERSION: u16 = 1;
 pub const HEADER_SIZE: usize = 128;
 pub const DEFAULT_MAX_CAPSULE_BYTES: u64 = 1024 * 1024 * 1024;
+const MINIMUM_READER_VERSION: u16 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SectionKind {
@@ -28,12 +29,25 @@ pub struct Section {
     pub length: u64,
 }
 
+/// Validated v1 capsule header. Construct one through [`CapsuleHeader::new`] or
+/// parse the encoded capsule through [`CapsuleHeader::parse`].
+///
+/// ```compile_fail
+/// use ag_capsule::{CapsuleHeader, Section};
+///
+/// let invalid = CapsuleHeader {
+///     format_version: 0,
+///     minimum_reader_version: 0,
+///     flags: 0,
+///     sections: [Section::default(); 5],
+/// };
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapsuleHeader {
-    pub format_version: u16,
-    pub minimum_reader_version: u16,
-    pub flags: u32,
-    pub sections: [Section; 5],
+    format_version: u16,
+    minimum_reader_version: u16,
+    flags: u32,
+    sections: [Section; 5],
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -56,9 +70,27 @@ pub enum CapsuleError {
     Overlap,
     #[error("required capsule section is missing")]
     MissingSection,
+    #[error("capsule bytes do not match the validated header")]
+    HeaderMismatch,
 }
 
 impl CapsuleHeader {
+    /// Constructs a v1 header after checking the complete layout and size limit.
+    pub fn new(
+        sections: [Section; 5],
+        capsule_length: u64,
+        max_bytes: u64,
+    ) -> Result<Self, CapsuleError> {
+        let header = Self {
+            format_version: FORMAT_VERSION,
+            minimum_reader_version: MINIMUM_READER_VERSION,
+            flags: 0,
+            sections,
+        };
+        header.validate(capsule_length, max_bytes)?;
+        Ok(header)
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, CapsuleError> {
         Self::parse_with_limit(bytes, DEFAULT_MAX_CAPSULE_BYTES)
     }
@@ -91,8 +123,26 @@ impl CapsuleHeader {
         Ok(header)
     }
 
+    pub fn format_version(&self) -> u16 {
+        self.format_version
+    }
+
+    pub fn minimum_reader_version(&self) -> u16 {
+        self.minimum_reader_version
+    }
+
+    pub fn flags(&self) -> u32 {
+        self.flags
+    }
+
+    pub fn sections(&self) -> &[Section; 5] {
+        &self.sections
+    }
+
     pub fn validate(&self, capsule_length: u64, max_bytes: u64) -> Result<(), CapsuleError> {
-        if self.format_version != FORMAT_VERSION || self.minimum_reader_version != 1 {
+        if self.format_version != FORMAT_VERSION
+            || self.minimum_reader_version != MINIMUM_READER_VERSION
+        {
             return Err(CapsuleError::Version);
         }
         if self.flags != 0 {
@@ -157,7 +207,10 @@ impl CapsuleHeader {
         kind: SectionKind,
         max_bytes: u64,
     ) -> Result<&'a [u8], CapsuleError> {
-        self.validate(bytes.len() as u64, max_bytes)?;
+        let expected_header = self.encode(bytes.len() as u64, max_bytes)?;
+        if bytes[..HEADER_SIZE] != expected_header {
+            return Err(CapsuleError::HeaderMismatch);
+        }
         let section = self.sections[kind.index()];
         let start = usize::try_from(section.offset).map_err(|_| CapsuleError::Bounds)?;
         let length = usize::try_from(section.length).map_err(|_| CapsuleError::Bounds)?;

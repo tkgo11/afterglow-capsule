@@ -365,8 +365,9 @@ pub struct Manifest {
     pub objects: Vec<ObjectMetadata>,
 }
 
-impl Validate for Manifest {
-    fn validate(&self) -> Result<(), SchemaError> {
+impl Manifest {
+    /// Checks fields that must be valid before a builder populates the object table.
+    pub fn validate_metadata(&self) -> Result<(), SchemaError> {
         check_version(
             &self.format_name,
             MANIFEST_FORMAT,
@@ -380,6 +381,13 @@ impl Validate for Manifest {
         if self.layout.pre_release != "countdown-default" {
             return Err(SchemaError::Invalid("pre-release layout"));
         }
+        Ok(())
+    }
+}
+
+impl Validate for Manifest {
+    fn validate(&self) -> Result<(), SchemaError> {
+        self.validate_metadata()?;
         validate_object_table(&self.objects)?;
         if !self.objects.iter().any(|object| {
             object.object_id == self.private_manifest_id && object.class == ObjectClass::PrivateJson

@@ -265,17 +265,17 @@ pub fn decrypt(
     limits: Limits,
 ) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
     let object = EncryptedObject::parse(bytes, limits)?;
-    if object.header.binding != expected {
+    if object.header().binding != expected {
         return Err(CryptoError::Authentication);
     }
     let key = object_key(cek, expected)?;
     let cipher = Aes256Gcm::new_from_slice(&*key).map_err(|_| CryptoError::Derivation)?;
-    let mut encoded = Zeroizing::new(Vec::with_capacity(object.header.encoded_length as usize));
+    let mut encoded = Zeroizing::new(Vec::with_capacity(object.header().encoded_length as usize));
     for chunk in object.chunks() {
         let mut plaintext = Zeroizing::new(chunk.ciphertext.to_vec());
         cipher
             .decrypt_in_place_detached(
-                Nonce::from_slice(&nonce(object.header.nonce_prefix, chunk.index)),
+                Nonce::from_slice(&nonce(object.header().nonce_prefix, chunk.index)),
                 &object.aad(chunk),
                 &mut plaintext,
                 Tag::from_slice(chunk.tag),
@@ -283,7 +283,7 @@ pub fn decrypt(
             .map_err(|_| CryptoError::Authentication)?;
         encoded.extend_from_slice(&plaintext);
     }
-    match object.header.compression {
+    match object.header().compression {
         Compression::None => Ok(encoded),
         Compression::Zstandard => {
             let mut decoder =
@@ -304,13 +304,13 @@ pub fn decrypt(
                 }
                 if (output.len() as u64)
                     .checked_add(read as u64)
-                    .is_none_or(|n| n > object.header.plaintext_length)
+                    .is_none_or(|n| n > object.header().plaintext_length)
                 {
                     return Err(CryptoError::Compression);
                 }
                 output.extend_from_slice(&buffer[..read]);
             }
-            if output.len() as u64 != object.header.plaintext_length
+            if output.len() as u64 != object.header().plaintext_length
                 || decoder.finish().position() != encoded.len() as u64
             {
                 return Err(CryptoError::Compression);
