@@ -51,6 +51,38 @@ fn public_manifest_round_trips_with_pinned_metadata() {
 }
 
 #[test]
+fn quicknet_scheme_requires_a_96_byte_public_key() {
+    let mut value = manifest_value();
+    let synthetic = read_manifest(&value).unwrap();
+    assert_eq!(synthetic.release.network.public_key, "01".repeat(48));
+
+    value["release"]["network"]["scheme_id"] = json!("bls-unchained-g1-rfc9380");
+    value["release"]["network"]["public_key"] = json!("aB".repeat(96));
+    read_manifest(&value).unwrap();
+
+    let mut unexpected = Vec::new();
+    for (case, key) in [
+        ("1 byte", "ab".to_owned()),
+        ("48 bytes", "ab".repeat(48)),
+        ("95 bytes", "ab".repeat(95)),
+        ("97 bytes", "ab".repeat(97)),
+        ("192 non-hex characters", "gg".repeat(96)),
+    ] {
+        value["release"]["network"]["public_key"] = json!(key);
+        if !matches!(
+            read_manifest(&value),
+            Err(SchemaError::Invalid("pinned network parameters"))
+        ) {
+            unexpected.push(case);
+        }
+    }
+    assert!(
+        unexpected.is_empty(),
+        "expected pinned network parameter errors for {unexpected:?}"
+    );
+}
+
+#[test]
 fn versions_and_required_fields_fail_closed() {
     for (field, invalid) in [
         ("format_name", json!("other-format")),
