@@ -109,10 +109,7 @@ impl Validate for NetworkProfile {
         nonempty(&self.profile_id, "network profile identity")?;
         nonempty(&self.scheme_id, "network scheme identity")?;
         if !valid_hex(&self.chain_hash, 32)
-            || self.public_key.is_empty()
-            || self.public_key.len() > 2048
-            || !self.public_key.len().is_multiple_of(2)
-            || !self.public_key.bytes().all(|b| b.is_ascii_hexdigit())
+            || !valid_public_key_for_scheme(&self.scheme_id, &self.public_key)
             || self.period_seconds == 0
         {
             return Err(SchemaError::Invalid("pinned network parameters"));
@@ -324,6 +321,18 @@ pub fn validate_object_table(objects: &[ObjectMetadata]) -> Result<(), SchemaErr
 
 fn valid_hex(value: &str, bytes: usize) -> bool {
     value.len() == bytes * 2 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn valid_public_key_for_scheme(scheme_id: &str, public_key: &str) -> bool {
+    match scheme_id {
+        "bls-unchained-g1-rfc9380" => valid_hex(public_key, 96),
+        _ => {
+            !public_key.is_empty()
+                && public_key.len() <= 2048
+                && public_key.len().is_multiple_of(2)
+                && public_key.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+    }
 }
 
 pub fn validate_object_store_bounds(

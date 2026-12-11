@@ -29,11 +29,13 @@ required fields, duplicate known fields and incompatible versions are rejected.
 Schema callers must use the expected format name supplied by their own reader,
 not an untrusted document's declared name.
 
-Network profile validation checks structure only. It does not prove chain
-identity, validate a BLS signature or enable decryption. No real chain parameters
-or relays are copied into this crate. Test networks are synthetic and exist only
-in integration tests. Target-round computation is integer build-time metadata
-logic and never uses a runtime/local clock to authorize release.
+Network profile validation checks the public key's hexadecimal encoding and
+expected length for known schemes. The current Quicknet scheme,
+`bls-unchained-g1-rfc9380`, requires a 96-byte public key encoded as 192
+hexadecimal characters. The timelock adapter is responsible for verifying chain
+identity and BLS signatures. Test networks are synthetic and exist only in
+integration tests. Target-round computation is integer build-time metadata logic
+and never uses a runtime/local clock to authorize release.
 
 Links are declarative HTTP(S) destinations without credentials; other schemes are
 rejected. Literal text is not HTML. Rich text contains theme-controlled formatting,
