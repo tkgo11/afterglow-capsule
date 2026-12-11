@@ -115,10 +115,9 @@ fn evidence_window_accepts_the_edge_and_rejects_stale_or_future_receipts() {
         .evaluate(&[observation("one", edge), observation("two", edge)], now)
         .unwrap();
     assert_eq!(report.confidence, Confidence::Verified);
-    for outside in [
-        edge - Duration::from_nanos(1),
-        now + Duration::from_nanos(1),
-    ] {
+    // Windows rounds Instant offsets below its clock resolution.
+    let step = Duration::from_millis(1);
+    for outside in [edge - step, now + step] {
         let report = registry
             .evaluate(
                 &[observation("one", edge), observation("two", outside)],
