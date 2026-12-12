@@ -163,7 +163,7 @@ jobs:
       - run: cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
 
   fuzz-smoke:
-    name: Instrumented core and prepared object parser smoke
+    name: Deterministic parser fuzz smoke
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -180,6 +180,8 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: phase-1-parser-fuzz-smoke
-          path: fuzz/target/smoke-evidence/
+          path: |
+            fuzz/target/smoke-evidence/
+            fuzz/artifacts/
           if-no-files-found: error
           retention-days: 14

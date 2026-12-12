@@ -7,3 +7,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+ag-capsule = { path = "../../crates/ag-capsule" }
+ag-schema = { path = "../../crates/ag-schema" }
+ag-project = { path = "../../crates/ag-project" }
+semver.workspace = true
