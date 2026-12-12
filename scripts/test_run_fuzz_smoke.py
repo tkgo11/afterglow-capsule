@@ -7,6 +7,8 @@ import runpy
 import subprocess
 import sys
 import tempfile
+
+from scripts.gate_test_resources import track_temp
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +17,7 @@ from scripts import run_fuzz_smoke as gate
 
 class FuzzSmokeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = track_temp(tempfile.TemporaryDirectory())
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         for name in ("Cargo.lock", "fuzz/Cargo.lock", "preparation/Cargo.lock"):
@@ -106,3 +108,67 @@ class FuzzSmokeTests(unittest.TestCase):
             gate.main()
         self.assertEqual(exc.exception.code, 1)
         self.assertFalse(json.loads((self.output / "summary.json").read_text())["lockfiles_unchanged"])
+
+    def test_exit_code_overrides_success_line_and_failure_text_is_not_exit_status(self):
+        valid = b"Loaded 1 modules (42 inline\nDone 9 runs in 1 second\n"
+        with self.assertRaises(SystemExit) as exc:
+            self.execute(valid + b"SUCCESS\n", 7)
+        self.assertEqual(exc.exception.code, 1)
+        failed = json.loads((self.output / "summary.json").read_text())
+        self.assertTrue(all(r["status"] == "FAIL" and r["exit_code"] == 7 for r in failed["results"]))
+        self.execute(valid + b"FAILURE\n", 0)
+        passed = json.loads((self.output / "summary.json").read_text())
+        self.assertTrue(all(r["status"] == "PASS" and r["exit_code"] == 0 for r in passed["results"]))
+
+    def test_real_timeout_kills_and_reaps_substitute_child_and_reports_error(self):
+        from scripts.gate_test_resources import CHILDREN
+        real_run, real_popen = subprocess.run, subprocess.Popen
+        stderr = io.StringIO()
+
+        def track_child(*args, **kwargs):
+            child = real_popen(*args, **kwargs)
+            CHILDREN.append(child)
+            return child
+
+        def substitute(command, **kwargs):
+            if "stdout" not in kwargs:  # mocked cargo fetch
+                return subprocess.CompletedProcess(command, 0)
+            return real_run([sys.executable, "-c", "import time; time.sleep(30)"],
+                            stdout=kwargs["stdout"], stderr=kwargs["stderr"], timeout=0.1)
+
+        # Exercise the production CLI error handler with patched module globals.
+        with patch.object(gate.subprocess, "check_output", return_value="cargo-fuzz 0.13.2"), \
+             patch.object(gate.subprocess, "run", side_effect=substitute), \
+             patch.object(gate.subprocess, "Popen", side_effect=track_child), \
+             contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as exc:
+            gate.cli()
+        self.assertEqual(exc.exception.code, 1)
+        self.assertIn("timed out", stderr.getvalue())
+        self.assertTrue(CHILDREN)
+        self.assertIsNotNone(CHILDREN[-1].poll())
+
+    def test_gate_exit_is_authoritative_when_output_is_contradictory(self):
+        valid = b"Loaded 1 modules (42 inline\nDone 9 runs in 1 second\n"
+        for fail_last in (True, False):
+            output = io.StringIO()
+            calls = 0
+            def run(command, **kwargs):
+                nonlocal calls
+                if "stdout" not in kwargs:
+                    return subprocess.CompletedProcess(command, 0)
+                calls += 1
+                kwargs["stdout"].write(valid)
+                if not fail_last and calls == 1:
+                    print("FAILURE: misleading child output")
+                return subprocess.CompletedProcess(command, 1 if fail_last and calls == len(gate.TARGETS) else 0)
+            with self.subTest(fail_last=fail_last), contextlib.redirect_stdout(output), \
+                 patch.object(gate.subprocess, "check_output", return_value="cargo-fuzz 0.13.2"), \
+                 patch.object(gate.subprocess, "run", side_effect=run):
+                if fail_last:
+                    with self.assertRaises(SystemExit) as exc:
+                        gate.main()
+                    self.assertEqual(exc.exception.code, 1)
+                    self.assertIn('"status": "PASS"', output.getvalue())
+                else:
+                    self.assertIsNone(gate.main())  # normal CLI completion exits 0
+                    self.assertIn("FAILURE", output.getvalue())

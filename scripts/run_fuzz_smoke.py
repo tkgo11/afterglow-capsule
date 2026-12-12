@@ -65,9 +65,13 @@ def main():
         raise SystemExit(1)
 
 
-if __name__ == "__main__":
+def cli():
     try:
         main()
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
         print(f"fuzz smoke: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    cli()

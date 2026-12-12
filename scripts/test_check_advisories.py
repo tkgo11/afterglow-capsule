@@ -74,10 +74,11 @@ class AdvisoryGateTests(unittest.TestCase):
         from pathlib import Path
         import sys
         import tempfile
+        from scripts.gate_test_resources import track_temp
         from unittest.mock import patch
         from scripts import check_advisories as gate
         self.gate, self.json = gate, json
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = track_temp(tempfile.TemporaryDirectory())
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.db = self.root / "db"

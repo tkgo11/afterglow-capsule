@@ -66,3 +66,13 @@ class BootstrapGateTests(unittest.TestCase):
         code, stderr, _ = self.run_gate(data)
         self.assertNotEqual(code, 0)
         self.assertIn("FAIL", stderr)
+
+    def test_same_gate_behavior_across_platforms_and_python_versions(self):
+        # The gate has no platform-specific branches; CI runs the same contract everywhere.
+        for platform in ("linux", "darwin", "win32"):
+            for version in ((3, 11, 0, "final", 0), (3, 12, 0, "final", 0)):
+                with self.subTest(platform=platform, version=version), \
+                     patch.object(sys, "platform", platform), patch.object(sys, "version_info", version):
+                    code, stderr, _ = self.run_gate()
+                    self.assertEqual(code, 0, stderr)
+                    self.assertIn("OK", stderr)
