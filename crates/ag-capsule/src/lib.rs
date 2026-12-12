@@ -65,27 +65,27 @@ impl CapsuleHeader {
 
     /// Expert size overrides are explicit; they never relax structural validation.
     pub fn parse_with_limit(bytes: &[u8], max_bytes: u64) -> Result<Self, CapsuleError> {
-        if bytes.len() < HEADER_SIZE {
-            return Err(CapsuleError::Truncated);
-        }
-        if bytes[..8] != MAGIC {
+        let header_bytes = bytes
+            .first_chunk::<HEADER_SIZE>()
+            .ok_or(CapsuleError::Truncated)?;
+        if header_bytes[..8] != MAGIC {
             return Err(CapsuleError::Magic);
         }
-        if u16::from_le_bytes(read(bytes, 10)?) != HEADER_SIZE as u16 {
+        if u16::from_le_bytes(read(header_bytes, 10)?) != HEADER_SIZE as u16 {
             return Err(CapsuleError::HeaderSize);
         }
-        if bytes[98..HEADER_SIZE].iter().any(|byte| *byte != 0) {
+        if header_bytes[98..].iter().any(|byte| *byte != 0) {
             return Err(CapsuleError::Reserved);
         }
         let mut header = Self {
-            format_version: u16::from_le_bytes(read(bytes, 8)?),
-            minimum_reader_version: u16::from_le_bytes(read(bytes, 96)?),
-            flags: u32::from_le_bytes(read(bytes, 12)?),
+            format_version: u16::from_le_bytes(read(header_bytes, 8)?),
+            minimum_reader_version: u16::from_le_bytes(read(header_bytes, 96)?),
+            flags: u32::from_le_bytes(read(header_bytes, 12)?),
             sections: [Section::default(); 5],
         };
         for (index, section) in header.sections.iter_mut().enumerate() {
-            section.offset = u64::from_le_bytes(read(bytes, 16 + index * 16)?);
-            section.length = u64::from_le_bytes(read(bytes, 24 + index * 16)?);
+            section.offset = u64::from_le_bytes(read(header_bytes, 16 + index * 16)?);
+            section.length = u64::from_le_bytes(read(header_bytes, 24 + index * 16)?);
         }
         header.validate(bytes.len() as u64, max_bytes)?;
         Ok(header)
@@ -104,7 +104,8 @@ impl CapsuleHeader {
         if capsule_length < HEADER_SIZE as u64 {
             return Err(CapsuleError::Truncated);
         }
-        let mut ranges = Vec::with_capacity(5);
+        // An absent public store stays at (0, 0), before every nonempty range.
+        let mut ranges = [(0, 0); 5];
         for (index, section) in self.sections.iter().enumerate() {
             if section.length == 0 {
                 if index != SectionKind::PublicStore.index() {
@@ -122,7 +123,7 @@ impl CapsuleHeader {
             if section.offset < HEADER_SIZE as u64 || end > capsule_length {
                 return Err(CapsuleError::Bounds);
             }
-            ranges.push((section.offset, end));
+            ranges[index] = (section.offset, end);
         }
         ranges.sort_unstable();
         if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
