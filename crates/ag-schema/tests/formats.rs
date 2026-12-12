@@ -277,3 +277,82 @@ fn json_limit_and_recursion_limit_are_retained() {
         assert!(Manifest::from_json(bytes, &semver::Version::new(1, 0, 0)).is_err());
     }
 }
+
+#[test]
+fn manifest_requires_named_json_fields() {
+    let value = manifest_value();
+    let positional = json!([
+        value["format_name"],
+        value["format_version"],
+        value["minimum_reader_version"],
+        value["project_id"],
+        value["build_id"],
+        value["viewer_min_version"],
+        value["identity"],
+        value["release"],
+        value["layout"],
+        value["theme_id"],
+        value["private_manifest_id"],
+        value["objects"]
+    ]);
+    assert!(read_manifest(&value).is_ok());
+    assert!(read_manifest(&positional).is_err());
+}
+
+#[test]
+fn minimum_viewer_version_uses_semver_precedence() {
+    let mut value = manifest_value();
+    value["viewer_min_version"] = json!("1.0.0+builder");
+    assert!(read_manifest(&value).is_ok());
+
+    let encoded = serde_json::to_vec(&value).unwrap();
+    let prerelease = semver::Version::parse("1.0.0-rc.1+viewer").unwrap();
+    assert!(Manifest::from_json(&encoded, &prerelease).is_err());
+}
+
+#[test]
+fn uncompressed_private_plaintext_must_fit_in_the_declared_chunks() {
+    let mut value = manifest_value();
+    value["objects"][0]["protection"]["chunk_size"] = json!(3);
+    assert!(read_manifest(&value).is_err());
+
+    value["objects"][0]["protection"]["chunk_count"] = json!(2);
+    let mut manifest = read_manifest(&value).unwrap();
+    manifest.to_json().unwrap();
+    manifest.objects[0].plaintext_length = 7;
+    assert!(manifest.to_json().is_err());
+}
+
+#[test]
+fn uncompressed_private_plaintext_cannot_require_more_than_u32_max_chunks() {
+    let mut value = manifest_value();
+    value["objects"][0]["length"] = json!(u64::MAX);
+    value["objects"][0]["protection"]["chunk_size"] = json!(1);
+    value["objects"][0]["protection"]["chunk_count"] = json!(u32::MAX);
+    value["objects"][0]["plaintext_length"] = json!(u32::MAX);
+    assert!(read_manifest(&value).is_ok());
+    value["objects"][0]["plaintext_length"] = json!(u64::from(u32::MAX) + 1);
+    assert!(read_manifest(&value).is_err());
+}
+
+#[test]
+fn uncompressed_private_extent_must_leave_room_for_authentication() {
+    let mut value = manifest_value();
+    value["objects"][0]["protection"]["chunk_size"] = json!(2);
+    value["objects"][0]["protection"]["chunk_count"] = json!(2);
+    value["objects"][0]["length"] = json!(5);
+    assert!(read_manifest(&value).is_err());
+}
+
+#[test]
+fn compressed_private_extent_must_leave_room_for_authentication() {
+    let mut value = manifest_value();
+    // A compressed object can be smaller than its original plaintext.
+    value["objects"][0]["plaintext_length"] = json!(1024);
+    value["objects"][0]["protection"]["chunk_size"] = json!(128);
+    value["objects"][0]["protection"]["chunk_count"] = json!(2);
+    value["objects"][0]["compression"] = json!("zstandard");
+    assert!(read_manifest(&value).is_ok());
+    value["objects"][0]["length"] = json!(1);
+    assert!(read_manifest(&value).is_err());
+}
