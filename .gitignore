@@ -1,7 +1,6 @@
 /target/
 /fuzz/target/
 /fuzz/artifacts/
-/fuzz/corpus/
 /spikes/target/
 /preparation/target/
 /spikes/timelock/go/spike-a-reference

@@ -5,6 +5,12 @@ version = 4
 [[package]]
 name = "afterglow-builder"
 version = "0.1.0"
+dependencies = [
+ "ag-capsule",
+ "ag-project",
+ "ag-schema",
+ "semver",
+]
 
 [[package]]
 name = "afterglow-viewer"

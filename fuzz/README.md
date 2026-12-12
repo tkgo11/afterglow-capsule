@@ -1,18 +1,28 @@
 # Parser fuzzing
 
-Phase 1 supplies runnable skeletons for capsule headers, public manifests, object
-tables and editable project documents. Production parsers enforce size, version
-and recursion bounds; fuzzing does not disable them.
+The five targets exercise untrusted parser paths and their round-trip invariants.
+The prepared encrypted-object parser is unaccepted preparation, not production
+phase acceptance. Only public or synthetic inputs belong in this repository.
 
-```sh
-cargo check --manifest-path fuzz/Cargo.toml --locked --bins
-cargo +nightly fuzz run capsule_header -- -max_len=4096 -max_total_time=60
-cargo +nightly fuzz run manifest -- -max_len=65536 -max_total_time=60
-cargo +nightly fuzz run object_table -- -max_len=65536 -max_total_time=60
-cargo +nightly fuzz run workspace -- -max_len=65536 -max_total_time=60
-```
+## Seed provenance
 
-For the reproducible CI smoke, install the pinned development tools and run:
+Each `corpus/<target>/initial` file is committed. The header seed is the
+synthetic ASCII prefix `AFTERGLOW`; the manifest and workspace seeds are
+synthetic empty JSON objects (`{}`); the object table seed is a synthetic empty
+JSON array (`[]`). The prepared encrypted-object seed is the `encrypted_object`
+hex decoded from the independent public vector in
+`preparation/object-crypto/tests/public-vector.json`. These are starting points,
+not an exhaustive set of valid documents.
+
+## Smoke and longer campaigns
+
+The CI job uses the repository's stable Rust 1.90.0 for normal checks and the
+pinned nightly below for instrumented fuzzing. It copies each committed corpus
+into a temporary directory, then runs 1,000 iterations with seed 12345 and the
+existing per-input timeout and libFuzzer memory limit. Logs and instrumentation
+counts are saved in `fuzz/target/smoke-evidence`. Fixed seeds and iteration
+counts make the invocation repeatable; coverage and mutations can still vary
+with toolchain or platform. This is a smoke test, not exhaustive hardening.
 
 ```sh
 rustup toolchain install nightly-2025-09-15 --profile minimal
@@ -20,22 +30,26 @@ cargo +nightly-2025-09-15 install cargo-fuzz --version 0.13.2 --locked
 python scripts/run_fuzz_smoke.py
 ```
 
-The runner verifies libFuzzer instrumentation, runs each existing target for
-30 seconds, preserves hashed logs under `fuzz/target/smoke-evidence`, and requires
-unchanged lockfiles. CI uploads those logs. This bounded smoke is useful regression
-evidence, not exhaustive fuzzing or completed Phase 12 hardening. Production Rust
-remains pinned to 1.90.0; the nightly is isolated development tooling. The
-committed fuzz lockfile is separate from the production workspace lockfile.
-`cargo check` only checks harness compilation; it is not an instrumented fuzz run.
+For longer local campaigns, copy a target's seeds into a writable directory and
+run, for example:
 
-The excluded prepared encrypted-object reader now has a separately named
-`prepared_encrypted_object` target. It parses borrowing records, exercises AAD and
-nonce construction and uses the independent public AES-GCM object vector as a
-structural seed. The smoke copies that seed into an ignored mutable corpus; it
-never mutates the committed fixture or uses creator files. The fifth target runs
-for 30 seconds with a 1 MiB input cap. It is preparation evidence and does not
-accept the production crypto phase or complete Phase 12.
+```sh
+mkdir -p /tmp/afterglow-corpus
+cp fuzz/corpus/manifest/* /tmp/afterglow-corpus/
+cargo +nightly-2025-09-15 fuzz run manifest /tmp/afterglow-corpus -- -max_len=65536 -max_total_time=3600
+```
 
-Add production network response and timelock decoder targets after their validated
-adoption, and complete the broader hardening requirements in Phase 12.
-Only public/synthetic seeds belong in a corpus; never use creator secrets.
+Replace `manifest` with `capsule_header`, `object_table`, `workspace`, or
+`prepared_encrypted_object`. Their smoke input limits are respectively 4096,
+65536, 65536, and 1048576 bytes. Keep generated corpus files separate from the
+small committed seeds.
+
+## Crash regressions
+
+Minimize any crash with `cargo +nightly-2025-09-15 fuzz tmin TARGET ARTIFACT`,
+fix its cause, and commit the minimized bytes under `regressions/TARGET/` with a
+descriptive name. The ordinary workspace test reads the four core directories, and the normal
+preparation workspace test reads the prepared-object directory, through the same
+functions as the fuzz targets. Each directory currently contains an empty
+input as a boundary case; these are synthetic examples, not recorded crashes.
+Never discard a crash merely because it is hard to reproduce in a smoke run.

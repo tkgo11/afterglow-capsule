@@ -9,9 +9,9 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "=0.4.13"
+ag-capsule = { path = "../crates/ag-capsule" }
 ag-schema = { path = "../crates/ag-schema" }
 ag-project = { path = "../crates/ag-project" }
-ag-capsule = { path = "../crates/ag-capsule" }
 ag-prepared-object-store = { path = "../preparation/object-store" }
 semver = "=1.0.28"
 
