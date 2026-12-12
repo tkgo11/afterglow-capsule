@@ -282,7 +282,23 @@ impl Validate for ObjectMetadata {
                 chunk_count,
                 chunk_size,
                 ..
-            } if self.class.is_private() && *chunk_count > 0 && *chunk_size > 0 => Ok(()),
+            } if self.class.is_private() && *chunk_count > 0 && *chunk_size > 0 => {
+                let min_ciphertext_length = if self.compression == Compression::None {
+                    // Each factor is a u32, so the product fits in u64.
+                    let capacity = u64::from(*chunk_count) * u64::from(*chunk_size);
+                    if self.plaintext_length > capacity {
+                        return Err(SchemaError::Invalid("private object chunk capacity"));
+                    }
+                    self.plaintext_length
+                } else {
+                    0
+                };
+                // Every chunk carries a tag. The object reader checks the exact record sizes.
+                if self.length.saturating_sub(min_ciphertext_length) < u64::from(*chunk_count) {
+                    return Err(SchemaError::Invalid("private object extent"));
+                }
+                Ok(())
+            }
             _ => Err(SchemaError::Invalid("object protection/class")),
         }
     }
@@ -393,8 +409,21 @@ impl Validate for Manifest {
 impl Manifest {
     pub fn from_json(bytes: &[u8], viewer_version: &semver::Version) -> Result<Self, SchemaError> {
         let manifest: Self = bounded_json(bytes)?;
+        // Serde also accepts positional arrays for structs. The manifest uses named fields.
+        if bytes
+            .iter()
+            .copied()
+            .find(|byte| !byte.is_ascii_whitespace())
+            != Some(b'{')
+        {
+            return Err(SchemaError::Invalid("manifest JSON object"));
+        }
         manifest.validate()?;
-        if &manifest.viewer_min_version > viewer_version {
+        if manifest
+            .viewer_min_version
+            .cmp_precedence(viewer_version)
+            .is_gt()
+        {
             return Err(SchemaError::Invalid("minimum Viewer version"));
         }
         Ok(manifest)
