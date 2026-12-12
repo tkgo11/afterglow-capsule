@@ -1,5 +1,7 @@
 //! Creator-side editable document models. The Viewer never consumes these.
 
+mod deserialize;
+
 use std::collections::HashSet;
 
 use ag_schema::{
@@ -31,6 +33,7 @@ pub struct Contributor {
     pub project_id: StableId,
     pub contributor_id: StableId,
     pub status: ContributorStatus,
+    #[serde(deserialize_with = "deserialize::contributor_fields")]
     pub fields: FieldValues,
 }
 
@@ -71,6 +74,7 @@ pub struct Project {
     pub locale: String,
     pub terminology: Document<Terminology>,
     pub schema: Document<CustomSchema>,
+    #[serde(deserialize_with = "deserialize::editable_release")]
     pub release: Document<RequestedRelease>,
     pub contributors: Vec<Document<Contributor>>,
     pub entries: Vec<Document<Entry>>,

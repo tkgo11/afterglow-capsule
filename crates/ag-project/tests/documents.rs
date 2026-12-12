@@ -102,6 +102,55 @@ fn nested_document_versions_and_workspace_manifest_mixups_are_rejected() {
 }
 
 #[test]
+fn editable_release_rejects_a_build_target_round() {
+    let mut json = serde_json::to_value(project()).unwrap();
+    for round in [serde_json::json!(42), serde_json::Value::Null] {
+        json["data"]["release"]["data"]["target_round"] = round;
+        let bytes = serde_json::to_vec(&json).unwrap();
+        assert!(ProjectDocument::from_json(&bytes, WORKSPACE_FORMAT).is_err());
+    }
+}
+
+#[test]
+fn duplicate_contributor_field_ids_cannot_shadow_invalid_values() {
+    let mut project = project();
+    project.data.schema.data.fields.push(FieldDefinition {
+        id: "name".into(),
+        label: "Display name".into(),
+        field_type: FieldType::ShortText,
+        visibility: Visibility::PrivateEncrypted,
+        required: true,
+        choices: vec![],
+    });
+    let contributor = &mut project.data.contributors[0].data;
+    contributor.status = ContributorStatus::Approved;
+    contributor
+        .fields
+        .insert("name".into(), serde_json::json!("A contributor"));
+
+    let json = String::from_utf8(project.to_json(WORKSPACE_FORMAT).unwrap()).unwrap();
+    let duplicate = json.replace(
+        r#""fields":{"name":"A contributor"}"#,
+        r#""fields":{"name":42,"na\u006de":"A contributor"}"#,
+    );
+    assert_ne!(duplicate, json);
+    assert!(ProjectDocument::from_json(duplicate.as_bytes(), WORKSPACE_FORMAT).is_err());
+}
+
+#[test]
+fn safe_optional_extensions_are_ignored() {
+    let project = project();
+    let mut json = serde_json::to_value(&project).unwrap();
+    json["data"]["release"]["data"]["optional_metadata"] = serde_json::json!({ "note": "draft" });
+    json["data"]["contributors"][0]["data"]["optional_metadata"] = serde_json::json!(true);
+    let bytes = serde_json::to_vec(&json).unwrap();
+    assert_eq!(
+        ProjectDocument::from_json(&bytes, WORKSPACE_FORMAT).unwrap(),
+        project
+    );
+}
+
+#[test]
 fn drafts_can_be_incomplete_but_reviewed_contributors_must_meet_the_schema() {
     let mut project = project();
     project.data.schema.data.fields.push(FieldDefinition {
