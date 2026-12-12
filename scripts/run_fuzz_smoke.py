@@ -1,11 +1,13 @@
 """Bounded instrumented core/preparation parser smoke; not accepted hardening."""
 
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 NIGHTLY = "nightly-2025-09-15"
@@ -19,9 +21,10 @@ def digest(path):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
     OUTPUT.mkdir(parents=True, exist_ok=True)
     locks = {path: digest(path) for path in [ROOT / "Cargo.lock", ROOT / "fuzz/Cargo.lock", ROOT / "preparation/Cargo.lock"]}
-    version = subprocess.check_output(["cargo", "fuzz", "--version"], cwd=ROOT, text=True).strip()
+    version = subprocess.check_output(["cargo", "fuzz", "--version"], cwd=ROOT, text=True, timeout=10).strip()
     if version != "cargo-fuzz 0.13.2":
         raise RuntimeError("Install the pinned cargo-fuzz 0.13.2")
     subprocess.run(["cargo", f"+{NIGHTLY}", "fetch", "--manifest-path", "fuzz/Cargo.toml", "--locked"], cwd=ROOT, check=True, timeout=120)
@@ -63,4 +66,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+        print(f"fuzz smoke: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

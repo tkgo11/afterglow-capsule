@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCKS = {"root": "Cargo.lock", "spikes": "spikes/Cargo.lock", "fuzz": "fuzz/Cargo.lock",
@@ -131,4 +132,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+        print(f"advisory check: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

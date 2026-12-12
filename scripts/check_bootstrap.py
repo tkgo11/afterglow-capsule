@@ -23,7 +23,7 @@ class BootstrapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.metadata = json.loads(subprocess.check_output(
-            ["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT,
+            ["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT, timeout=120,
         ))
         cls.packages = {p["name"]: p for p in cls.metadata["packages"]}
 
