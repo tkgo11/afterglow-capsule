@@ -16,7 +16,7 @@ hkdf = "=0.12.4"
 sha2.workspace = true
 getrandom = "=0.4.3"
 zeroize.workspace = true
-zstd = { version = "=0.13.3", default-features = false }
+zstd = { version = "=0.13.4", default-features = false }
 thiserror.workspace = true
 
 [dev-dependencies]
