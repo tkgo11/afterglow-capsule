@@ -19,14 +19,14 @@ review of third-party timelock, NTS or Windows integrations is inferred.
 
 | Name          | Version | License                      | Upstream                                | Selection rationale                                       |
 | ------------- | ------- | ---------------------------- | --------------------------------------- | --------------------------------------------------------- |
-| serde         | 1.0.229 | MIT OR Apache-2.0            | https://github.com/serde-rs/serde       | Typed versioned document serialization                    |
-| serde_json    | 1.0.151 | MIT OR Apache-2.0            | https://github.com/serde-rs/json        | Bounded JSON parsing; default depth limit retained        |
+| serde         | 1.0.230 | MIT OR Apache-2.0            | https://github.com/serde-rs/serde       | Typed versioned document serialization                    |
+| serde_json    | 1.0.157 | MIT OR Apache-2.0            | https://github.com/serde-rs/json        | Bounded JSON parsing; default depth limit retained        |
 | uuid          | 1.27.0  | Apache-2.0 OR MIT            | https://github.com/uuid-rs/uuid         | OS-random UUIDv4 identifiers; v4/v7 validation            |
 | chrono        | 0.4.45  | MIT OR Apache-2.0            | https://github.com/chronotope/chrono    | UTC/date parsing; runtime wall-clock feature disabled     |
 | chrono-tz     | 0.10.4  | MIT OR Apache-2.0            | https://github.com/chronotope/chrono-tz | IANA timezone validation                                  |
 | semver        | 1.0.28  | MIT OR Apache-2.0            | https://github.com/dtolnay/semver       | Viewer minimum-version parsing                            |
 | thiserror     | 2.0.21  | MIT OR Apache-2.0            | https://github.com/dtolnay/thiserror    | Explicit parser/compatibility error diagnostics           |
-| url           | 2.5.8   | MIT OR Apache-2.0            | https://github.com/servo/rust-url       | Standard URL parsing; scheme/credential validation        |
+| url           | 2.5.9   | MIT OR Apache-2.0            | https://github.com/servo/rust-url       | Standard URL parsing; scheme/credential validation        |
 | libfuzzer-sys | 0.4.13  | (MIT OR Apache-2.0) AND NCSA | https://github.com/rust-fuzz/libfuzzer  | Development-only fuzz harness runtime; separate workspace |
 
 The npm lock records exact frontend and test/lint tooling versions and integrity
@@ -155,7 +155,7 @@ claimed. Advisory CI now includes this fourth locked graph without exclusions.
 | sha2      | 0.10.9  | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes        | SHA-256, same evaluated version as isolated spike tooling.                                                                                          |
 | getrandom | 0.4.3   | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom    | OS CSPRNG, explicit error propagation; no fallback PRNG.                                                                                            |
 | zeroize   | 1.9.0   | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils         | Non-cloneable redacted CEK, derived keys and temporary plaintext buffers; codec/OS copies are not guaranteed erased.                                |
-| zstd      | 0.13.3  | MIT               | https://github.com/gyscos/zstd-rs           | Compression measured before encryption; authenticated decoding with output/window bounds and one-frame limit. Native codec exercised in Windows CI. |
+| zstd      | 0.13.4  | MIT               | https://github.com/gyscos/zstd-rs           | Compression measured before encryption; authenticated decoding with output/window bounds and one-frame limit. Native codec exercised in Windows CI. |
 
 Candidate API-line pins preserve the reviewed vectors and zeroization features.
 Explicit zeroize features also select `ghash 0.5.1` and `polyval 0.6.2`
